@@ -1,0 +1,8 @@
+{
+  "python.defaultInterpreterPath": "${workspaceFolder}/worker/.venv/bin/python",
+  "python.analysis.extraPaths": ["${workspaceFolder}/worker"],
+  "python.testing.pytestEnabled": true,
+  "python.testing.cwd": "${workspaceFolder}/worker",
+  "python.testing.pytestArgs": ["tests"],
+  "jupyter.notebookFileRoot": "${fileDirname}"
+}
