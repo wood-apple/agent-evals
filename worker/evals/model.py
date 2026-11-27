@@ -40,7 +40,35 @@ class ModelReply:
     stop_reason: StopReason = StopReason.STOP
 
 
-def to_reply(response) -> ModelReply:
+@dataclass(frozen=True)
+class Model:
+    name: str
+    temperature: float = 0.0
+    max_tokens: int = 4000
+    thinking: bool | None = None
+
+    async def complete(
+        self, messages: list[dict], tools: list[dict] | None = None
+    ) -> ModelReply:
+        response = await litellm.acompletion(
+            model=self.name,
+            messages=messages,
+            tools=tools or None,
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            **self._provider_options(),
+        )
+        return to_reply(response)
+
+    def _provider_options(self) -> dict:
+        if self.thinking is None:
+            return {}
+        if self.name.startswith("ollama"):
+            return {"think": self.thinking}
+        raise ValueError(f"thinking can't be set for {self.name}")
+
+
+def to_reply(response: litellm.ModelResponse) -> ModelReply:
     choice = response.choices[0]
     message = choice.message
     tool_calls = tuple(
@@ -62,13 +90,15 @@ def to_reply(response) -> ModelReply:
     )
 
 
-def _stop_reason(finish_reason: str | None, tool_calls: tuple) -> StopReason:
+def _stop_reason(
+    finish_reason: str | None, tool_calls: tuple[ToolCall, ...]
+) -> StopReason:
     if tool_calls:
         return StopReason.TOOL_CALLS
     return _STOP_REASONS.get(finish_reason, StopReason.OTHER)
 
 
-def _cost(response) -> float | None:
+def _cost(response: litellm.ModelResponse) -> float | None:
     try:
         return litellm.completion_cost(completion_response=response)
     except litellm.ModelNotMappedError:
