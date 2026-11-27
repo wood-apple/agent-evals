@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import random
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -20,6 +22,12 @@ _STOP_REASONS = {
     "function_call": StopReason.TOOL_CALLS,
     "length": StopReason.LENGTH,
 }
+
+_RETRYABLE = (litellm.RateLimitError, litellm.ServiceUnavailableError)
+
+
+class ProviderUnavailable(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -46,9 +54,24 @@ class Model:
     temperature: float = 0.0
     max_tokens: int = 4000
     thinking: bool | None = None
+    max_attempts: int = 5
+    retry_delay: float = 4.0
 
     async def complete(
         self, messages: list[dict], tools: list[dict] | None = None
+    ) -> ModelReply:
+        attempt = 0
+        while True:
+            try:
+                return await self._complete_once(messages, tools)
+            except _RETRYABLE as error:
+                attempt += 1
+                if attempt >= self.max_attempts:
+                    raise ProviderUnavailable(f"{self.name}: {error}") from error
+                await asyncio.sleep(self._backoff(attempt))
+
+    async def _complete_once(
+        self, messages: list[dict], tools: list[dict] | None
     ) -> ModelReply:
         response = await litellm.acompletion(
             model=self.name,
@@ -59,6 +82,10 @@ class Model:
             **self._provider_options(),
         )
         return to_reply(response)
+
+    # Exponential backoff: 4, 8, 16, 32 s
+    def _backoff(self, attempt: int) -> float:
+        return self.retry_delay * 2 ** (attempt - 1) * random.uniform(0.5, 1.5)
 
     def _provider_options(self) -> dict:
         if self.thinking is None:
