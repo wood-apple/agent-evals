@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from evals.sandbox import Sandbox
+from evals.task import Task
 
 NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 FILE_CHECKS = {"path", "equals", "lines_equal", "json_equals", "regex", "not_contains"}
@@ -104,3 +105,23 @@ def check_file(check: dict, workspace: Sandbox) -> list[str]:
 
 def as_list(value: str | list[str]) -> list[str]:
     return [value] if isinstance(value, str) else list(value)
+
+
+GRADERS: dict[str, Callable[[dict, str | None, Sandbox], Grade]] = {
+    "exact_match": exact_match,
+    "numeric": numeric,
+    "file_state": file_state,
+}
+
+
+def can_grade(task: Task) -> bool:
+    return all(spec["type"] in GRADERS for spec in task.graders)
+
+
+def grade_all(task: Task, answer: str | None, workspace: Sandbox) -> list[Grade]:
+    grades = []
+    for spec in task.graders:
+        if spec["type"] not in GRADERS:
+            raise ValueError(f"{task.id}: no grader for {spec['type']!r}")
+        grades.append(GRADERS[spec["type"]](spec, answer, workspace))
+    return grades
