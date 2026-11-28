@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from evals.sandbox import Sandbox
+from evals.model import ToolCall
+from evals.sandbox import Sandbox, SandboxError
 
 PYTHON_TIMEOUT_S = 30
 OUTPUT_LIMIT = 10_000
@@ -106,3 +108,25 @@ RUN_PYTHON = Tool(
     parameters=string_params(code="Python source code to run."),
     run=run_python,
 )
+
+
+def select_tools(names: tuple[str, ...]) -> dict[str, Tool]:
+    unknown = [name for name in names if name not in TOOLS]
+    if unknown:
+        raise ValueError(f"unknown tools {unknown}; available: {sorted(TOOLS)}")
+    return {name: TOOLS[name] for name in names}
+
+
+async def call_tool(tools: dict[str, Tool], box: Sandbox, call: ToolCall) -> str:
+    tool = tools.get(call.name)
+    if tool is None:
+        return f"Error: no tool named {call.name!r}. Available: {', '.join(tools)}"
+    try:
+        return await asyncio.to_thread(tool.run, box, call.arguments)
+    except KeyError as error:
+        return f"Error: missing argument {error}"
+    except (OSError, SandboxError, UnicodeDecodeError) as error:
+        return f"Error: {error}"
+
+
+TOOLS = {tool.name: tool for tool in (READ_FILE, WRITE_FILE, LIST_FILES, RUN_PYTHON)}
