@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -51,7 +50,7 @@ def run_python(box: Sandbox, args: dict) -> str:
             [sys.executable, "-c", args["code"]],
             check=False,
             cwd=box.root,
-            env={"PATH": os.environ.get("PATH", ""), "HOME": str(box.root)},
+            env=box.env(),
             capture_output=True,
             text=True,
             timeout=PYTHON_TIMEOUT_S,
