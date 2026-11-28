@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import shutil
+import tempfile
+from pathlib import Path
+from typing import Self
+
+
+class SandboxError(Exception):
+    pass
+
+
+class Sandbox:
+    def __init__(self, root: Path):
+        self.root = root.resolve()
+
+    @classmethod
+    def create(cls, fixtures: dict[str, str]) -> Self:
+        path = Path(tempfile.mkdtemp(prefix="evals-"))
+        sandbox = cls(path)
+        for path, text in fixtures.items():
+            sandbox.write(path, text)
+        return sandbox
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.cleanup()
+
+    def resolve(self, path: str) -> Path:
+        full_path = (self.root / path).resolve()
+        if not full_path.is_relative_to(self.root):
+            raise SandboxError(f"{path!r} is outside the workspace")
+        return full_path
+
+    def read(self, path: str) -> str:
+        return self.resolve(path).read_text()
+
+    def write(self, path: str, text: str) -> None:
+        target = self.resolve(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+
+    def files(self) -> list[str]:
+        return sorted(
+            p.relative_to(self.root).as_posix()
+            for p in self.root.rglob("*")
+            if p.is_file()
+        )
+
+    def cleanup(self) -> None:
+        shutil.rmtree(self.root, ignore_errors=True)
