@@ -83,7 +83,6 @@ class Model:
         )
         return to_reply(response)
 
-    # Exponential backoff: 4, 8, 16, 32 s
     def _backoff(self, attempt: int) -> float:
         return self.retry_delay * 2 ** (attempt - 1) * random.uniform(0.5, 1.5)
 
