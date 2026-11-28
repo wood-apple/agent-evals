@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -10,6 +11,8 @@ from evals.task import Task
 
 NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 FILE_CHECKS = {"path", "equals", "lines_equal", "json_equals", "regex", "not_contains"}
+
+TEST_TIMEOUT_S = 60
 
 NORMALIZERS: dict[str, Callable[[str], str]] = {
     "trim": str.strip,
@@ -103,6 +106,39 @@ def check_file(check: dict, workspace: Sandbox) -> list[str]:
     return problems
 
 
+def regex(spec: dict, answer: str | None, workspace: Sandbox) -> Grade:
+    text = answer or ""
+    problems = [
+        f"no match for {pattern!r}"
+        for pattern in spec.get("patterns", [])
+        if not re.search(pattern, text)
+    ]
+    problems += [
+        f"contains forbidden {pattern!r}"
+        for pattern in spec.get("forbidden", [])
+        if re.search(pattern, text)
+    ]
+    return Grade("regex", not problems, "; ".join(problems) or "all patterns ok")
+
+
+def unit_tests(spec: dict, answer: str | None, workspace: Sandbox) -> Grade:
+    try:
+        result = subprocess.run(
+            spec["command"],
+            check=False,
+            cwd=workspace.root,
+            env=workspace.env(),
+            capture_output=True,
+            text=True,
+            timeout=TEST_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return Grade("unit_tests", False, f"timed out after {TEST_TIMEOUT_S} s")
+    output = (result.stdout + result.stderr).strip()
+    last_line = output.splitlines()[-1] if output else "no output"
+    return Grade("unit_tests", result.returncode == 0, last_line)
+
+
 def as_list(value: str | list[str]) -> list[str]:
     return [value] if isinstance(value, str) else list(value)
 
@@ -111,6 +147,8 @@ GRADERS: dict[str, Callable[[dict, str | None, Sandbox], Grade]] = {
     "exact_match": exact_match,
     "numeric": numeric,
     "file_state": file_state,
+    "regex": regex,
+    "unit_tests": unit_tests,
 }
 
 
@@ -119,6 +157,9 @@ def can_grade(task: Task) -> bool:
 
 
 def grade_all(task: Task, answer: str | None, workspace: Sandbox) -> list[Grade]:
+    for path, text in task.grading_files.items():
+        if path.startswith("tests/"):
+            workspace.write(path.removeprefix("tests/"), text)
     grades = []
     for spec in task.graders:
         if spec["type"] not in GRADERS:
