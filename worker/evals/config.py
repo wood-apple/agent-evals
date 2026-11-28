@@ -10,6 +10,7 @@ class Settings:
     temperature: float = 0.0
     max_steps: int = 10
     max_tokens: int = 4000
+    thinking: bool | None = None
     memory: bool = False
     skills: tuple[str, ...] = ()
     tools: tuple[str, ...] = ()
