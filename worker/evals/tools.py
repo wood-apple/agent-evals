@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from evals.sandbox import Sandbox
+
+PYTHON_TIMEOUT_S = 30
+OUTPUT_LIMIT = 10_000
 
 
 @dataclass(frozen=True)
@@ -35,6 +41,25 @@ def write_file(box: Sandbox, args: dict) -> str:
 
 def list_files(box: Sandbox, args: dict) -> str:
     return "\n".join(box.files()) or "(no files)"
+
+
+def run_python(box: Sandbox, args: dict) -> str:
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", args["code"]],
+            check=False,
+            cwd=box.root,
+            env={"PATH": os.environ.get("PATH", ""), "HOME": str(box.root)},
+            capture_output=True,
+            text=True,
+            timeout=PYTHON_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return f"Timed out after {PYTHON_TIMEOUT_S} s"
+    output = f"exit code {result.returncode}\n{result.stdout}{result.stderr}"
+    if len(output) > OUTPUT_LIMIT:
+        output = output[:OUTPUT_LIMIT] + "\n... (output truncated)"
+    return output
 
 
 def string_params(**descriptions: str) -> dict:
@@ -70,4 +95,14 @@ LIST_FILES = Tool(
     description="List every file in the workspace.",
     parameters=string_params(),
     run=list_files,
+)
+
+RUN_PYTHON = Tool(
+    name="run_python",
+    description=(
+        "Run Python code with the workspace as the current folder. "
+        "Returns the exit code, stdout and stderr."
+    ),
+    parameters=string_params(code="Python source code to run."),
+    run=run_python,
 )
