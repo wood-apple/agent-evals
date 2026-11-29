@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from evals.hashing import content_hash
 
@@ -33,3 +35,13 @@ class Config:
         payload = asdict(self)
         payload.pop("label")
         return content_hash(payload)
+
+
+def load_config(path: Path) -> Config:
+    data = json.loads(path.read_text())
+    return Config(
+        harness=data["harness"],
+        model=data["model"],
+        settings=Settings(**data.get("settings", {})),
+        label=data.get("label", ""),
+    )
