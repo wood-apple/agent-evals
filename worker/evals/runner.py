@@ -3,13 +3,17 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from evals.config import Config
-from evals.experiment import TrialResult, TrialTrace
+from evals.experiment import Experiment, TrialResult, TrialTrace, trial_id
 from evals.graders import grade_all
+from evals.harnesses import build_harness
 from evals.harnesses.base import Harness, RunEnd
 from evals.model import ProviderUnavailable
 from evals.sandbox import Sandbox
+from evals.store import Store
 from evals.task import Task
 
 
@@ -79,3 +83,76 @@ def failure_category(end: RunEnd):
     if end == RunEnd.ANSWERED:
         return "wrong_answer"
     return str(end)
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    ran: int
+    errors: int
+    skipped_for_budget: int
+    spent_usd: float
+
+
+async def run_experiment(
+    store: Store,
+    experiment: Experiment,
+    tasks: list[Task],
+    configs: list[Config],
+    concurrency: int = 4,
+    budget_usd: float | None = None,
+    build: Callable[[Config], Harness] = build_harness,
+    on_trial: Callable[[TrialResult], None] = lambda result: None,
+) -> RunSummary:
+    check_resume_is_safe(store, experiment, tasks)
+    store.clear_errored_trials(experiment_id=experiment.id)
+    finished = store.finished_trial_ids(experiment_id=experiment.id)
+    spent = sum(t.cost_usd for t in store.get_trials(experiment.id))
+    harnesses = {config.id: build(config) for config in configs}
+    plan = [
+        (task, config, index)
+        for index in range(experiment.n_trials)
+        for task in tasks
+        for config in configs
+        if trial_id(experiment.id, task.id, config.id, index) not in finished
+    ]
+    store.set_experiment_status(experiment.id, "running")
+    semaphore = asyncio.Semaphore(concurrency)
+    ran = errors = skipped = 0
+
+    async def run_one(task: Task, config: Config, index: int) -> None:
+        nonlocal spent, ran, errors, skipped
+        async with semaphore:
+            if budget_usd is not None and spent >= budget_usd:
+                skipped += 1
+                return
+            result, trace = await run_trial(
+                experiment.id, task, config, harnesses[config.id], index
+            )
+        store.save_trial(result, trace)
+        spent += result.cost_usd
+        ran += 1
+        errors += result.status == "error"
+        on_trial(result)
+
+    await asyncio.gather(*(run_one(*trial) for trial in plan))
+    status = "done" if errors == skipped == 0 else "partial"
+    store.set_experiment_status(experiment.id, status)
+    return RunSummary(
+        ran=ran, errors=errors, spent_usd=spent, skipped_for_budget=skipped
+    )
+
+
+def check_resume_is_safe(
+    store: Store, experiment: Experiment, tasks: list[Task]
+) -> None:
+    versions = {task.id: task.version for task in tasks}
+    changed = {
+        trial.task_id
+        for trial in store.get_trials(experiment.id)
+        if trial.task_version != versions.get(trial.task_id)
+    }
+    if changed:
+        raise ValueError(
+            f"tasks changed since this experiment started: {sorted(changed)}; "
+            "start a new experiment instead of resuming"
+        )
