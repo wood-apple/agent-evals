@@ -47,7 +47,12 @@ def test_passing_trial():
     assert (result.status, result.passed, result.failure_category) == ("ok", True, None)
     assert (result.input_tokens, result.cost_usd) == (100, 0.01)
     assert trace.grades == [
-        {"grader": "exact_match", "passed": True, "detail": "expected '4', got '4'"}
+        {
+            "grader": "exact_match",
+            "passed": True,
+            "required": True,
+            "detail": "expected '4', got '4'",
+        }
     ]
 
 

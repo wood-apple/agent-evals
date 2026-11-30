@@ -11,14 +11,20 @@ from evals.experiment import Experiment, TrialResult, TrialTrace, trial_id
 from evals.graders import grade_all
 from evals.harnesses import build_harness
 from evals.harnesses.base import Harness, RunEnd
-from evals.model import ProviderUnavailable
+from evals.judge import JudgeError
+from evals.model import Model, ProviderUnavailable
 from evals.sandbox import Sandbox
 from evals.store import Store
 from evals.task import Task
 
 
 async def run_trial(
-    experiment_id: str, task: Task, config: Config, harness: Harness, trial_index: int
+    experiment_id: str,
+    task: Task,
+    config: Config,
+    harness: Harness,
+    trial_index: int,
+    judge: Model | None = None,
 ) -> tuple[TrialResult, TrialTrace]:
     started = time.monotonic()
 
@@ -60,21 +66,35 @@ async def run_trial(
             return result(
                 status="error", error=repr(error), failure_category="crash"
             ), no_trace
-        grades = await grade_all(task, run.answer, workspace)
+        try:
+            grades = await grade_all(task, run.answer, workspace, judge)
+        except (JudgeError, ProviderUnavailable) as error:
+            return result(
+                status="error",
+                error=f"judge: {error}",
+                failure_category="judge",
+                cost_usd=run.usage.cost or 0.0,
+            ), TrialTrace(events=list(run.events), grades=[])
 
-    passed = all(grade.passed for grade in grades)
+    passed = all(grade.passed for grade in grades if grade.required)
     return result(
         status="ok",
         passed=passed,
         score=sum(grade.passed for grade in grades) / len(grades),
         input_tokens=run.usage.input_tokens,
         output_tokens=run.usage.output_tokens,
-        cost_usd=run.usage.cost or 0.0,
+        cost_usd=(run.usage.cost or 0.0) + sum(grade.cost for grade in grades),
         failure_category=None if passed else failure_category(run.end),
     ), TrialTrace(
         events=list(run.events),
         grades=[
-            {"grader": g.grader, "passed": g.passed, "detail": g.detail} for g in grades
+            {
+                "grader": g.grader,
+                "passed": g.passed,
+                "required": g.required,
+                "detail": g.detail,
+            }
+            for g in grades
         ],
     )
 
@@ -101,6 +121,7 @@ async def run_experiment(
     concurrency: int = 4,
     budget_usd: float | None = None,
     build: Callable[[Config], Harness] = build_harness,
+    judge: Model | None = None,
     on_trial: Callable[[TrialResult], None] = lambda result: None,
 ) -> RunSummary:
     check_resume_is_safe(store, experiment, tasks)
@@ -126,7 +147,7 @@ async def run_experiment(
                 skipped += 1
                 return
             result, trace = await run_trial(
-                experiment.id, task, config, harnesses[config.id], index
+                experiment.id, task, config, harnesses[config.id], index, judge
             )
         store.save_trial(result, trace)
         spent += result.cost_usd
