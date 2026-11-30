@@ -1,0 +1,9 @@
+{
+  "harness": "baseline",
+  "model": "anthropic/claude-haiku-5-5",
+  "label": "haiku, all tools",
+  "settings": {
+    "temperature": 1,
+    "tools": ["read_file", "write_file", "list_files", "run_python"]
+  }
+}

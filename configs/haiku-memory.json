@@ -1,0 +1,10 @@
+{
+  "harness": "baseline",
+  "model": "anthropic/claude-haiku-5-5",
+  "label": "haiku, memory",
+  "settings": {
+    "temperature": 1,
+    "memory": true,
+    "tools": ["read_file", "write_file", "list_files", "run_python"]
+  }
+}

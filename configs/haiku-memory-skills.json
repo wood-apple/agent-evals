@@ -1,0 +1,11 @@
+{
+  "harness": "baseline",
+  "model": "anthropic/claude-haiku-5-5",
+  "label": "haiku, memory, skills",
+  "settings": {
+    "temperature": 1,
+    "memory": true,
+    "tools": ["read_file", "write_file", "list_files", "run_python"],
+    "skills": ["acme-finance", "acme-release-notes", "acme-shipping", "git-commit-style", "qlog-format"]
+  }
+}
