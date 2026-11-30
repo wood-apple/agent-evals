@@ -4,6 +4,7 @@ import argparse
 import asyncio
 from pathlib import Path
 
+from evals.comparison import Comparison, compare
 from evals.config import Config, load_config
 from evals.experiment import Experiment, TrialResult
 from evals.graders import can_grade
@@ -29,8 +30,17 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--budget", type=float, help="stop starting trials past this USD")
     run.add_argument("--db", type=Path, default=ROOT / "results" / "main.db")
 
+    compare_parser = commands.add_parser(
+        "compare", help="compare an experiment's configs"
+    )
+    compare_parser.add_argument("experiment")
+    compare_parser.add_argument("--db", type=Path, default=ROOT / "results" / "main.db")
+
     args = parser.parse_args(argv)
-    asyncio.run(run_command(args))
+    if args.command == "run":
+        asyncio.run(run_command(args))
+    else:
+        compare_command(args)
 
 
 async def run_command(args: argparse.Namespace) -> None:
@@ -77,6 +87,43 @@ async def run_command(args: argparse.Namespace) -> None:
         f"ran {summary.ran} trials, {summary.errors} errors, "
         f"{summary.skipped_for_budget} skipped for budget, ${summary.spent_usd:.4f}"
     )
+
+
+def compare_command(args: argparse.Namespace) -> None:
+    if not args.db.exists():
+        raise SystemExit(f"no database at {args.db}")
+    store = Store(args.db)
+    try:
+        experiment = store.get_experiment(args.experiment)
+    except KeyError:
+        raise SystemExit(f"no experiment {args.experiment} in {args.db}") from None
+    if len(experiment.config_ids) < 2:
+        raise SystemExit("need at least two configs to compare")
+    trials = store.get_trials(experiment.id)
+    labels = {
+        config_id: store.get_config(config_id).label or config_id
+        for config_id in experiment.config_ids
+    }
+    store.close()
+
+    baseline, *others = experiment.config_ids
+    for other in others:
+        print_comparison(compare(trials, baseline, other), labels)
+
+
+def print_comparison(result: Comparison, labels: dict[str, str]) -> None:
+    print(f"A  {labels[result.a_id]:<28} {result.pass_rate_a:.1%}")
+    print(f"B  {labels[result.b_id]:<28} {result.pass_rate_b:.1%}")
+    print(
+        f"diff {result.diff * 100:+.1f} pp  "
+        f"95% CI [{result.ci_low * 100:+.1f}, {result.ci_high * 100:+.1f}]"
+    )
+    print(
+        f"only A {result.only_a} · only B {result.only_b} · "
+        f"McNemar p = {result.p_value:.3g}"
+    )
+    print(f"verdict: {result.verdict}  ({result.tasks} tasks, {result.pairs} pairs)")
+    print()
 
 
 def select_tasks(ids: str | None) -> list[Task]:
