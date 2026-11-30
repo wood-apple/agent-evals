@@ -71,6 +71,8 @@ async def run_command(args: argparse.Namespace) -> None:
 
     def print_trial(result: TrialResult) -> None:
         outcome = "pass" if result.passed else result.failure_category
+        if result.error:
+            outcome += f": {result.error[:100]}"
         print(f"  {result.task_id:<28} {labels[result.config_id]:<28} {outcome}")
 
     summary = await run_experiment(
