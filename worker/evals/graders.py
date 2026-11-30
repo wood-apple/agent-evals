@@ -6,7 +6,9 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from evals.sandbox import Sandbox
+from evals.judge import JUDGE_SYSTEM, count_criteria, judge_prompt, parse_verdict
+from evals.model import Model
+from evals.sandbox import Sandbox, SandboxError
 from evals.task import Task
 
 NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
@@ -28,6 +30,7 @@ class Grade:
     grader: str
     passed: bool
     detail: str = ""
+    cost: float = 0.0
 
 
 def final_answer(text: str | None) -> str | None:
@@ -137,6 +140,40 @@ def unit_tests(spec: dict, answer: str | None, workspace: Sandbox) -> Grade:
     output = (result.stdout + result.stderr).strip()
     last_line = output.splitlines()[-1] if output else "no output"
     return Grade("unit_tests", result.returncode == 0, last_line)
+
+
+async def llm_judge(
+    spec: dict, task: Task, answer: str | None, workspace: Sandbox, judge: Model
+) -> Grade:
+    target = spec.get("target", {"kind": "answer"})
+    if target["kind"] == "file":
+        try:
+            output = workspace.read(target["path"])
+        except (OSError, SandboxError):
+            return Grade("llm_judge", False, f"{target['path']}: missing")
+    else:
+        output = answer or ""
+    rubric = spec["rubric"]
+    prompt = judge_prompt("\n\n".join(task.sessions), rubric, task.fixtures, output)
+    reply = await judge.complete(
+        [
+            {"role": "system", "content": JUDGE_SYSTEM},
+            {"role": "user", "content": prompt},
+        ]
+    )
+    criteria = parse_verdict(reply.text or "", count_criteria(rubric))
+    score = sum(criterion.passed for criterion in criteria)
+    threshold = spec.get("pass_threshold", len(criteria))
+    reasons = "; ".join(
+        f"{index}. {'ok' if criterion.passed else 'FAIL'}: {criterion.reason}"
+        for index, criterion in enumerate(criteria, 1)
+    )
+    return Grade(
+        "llm_judge",
+        score >= threshold,
+        f"{score}/{len(criteria)}, need {threshold}. {reasons}",
+        cost=reply.cost or 0.0,
+    )
 
 
 def as_list(value: str | list[str]) -> list[str]:
