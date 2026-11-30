@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import random
 from collections import defaultdict
+from collections.abc import Iterable
 
 from evals.experiment import TrialResult
 
@@ -22,3 +24,25 @@ def paired_outcomes(
         if a is not None and b is not None:
             pairs[task_id].append((a, b))
     return dict(pairs)
+
+
+def mean_diff(groups: Iterable[list[Pair]]) -> float:
+    flat = [pair for group in groups for pair in group]
+    return sum(b - a for a, b in flat) / len(flat)
+
+
+def bootstrap_ci(
+    pairs: dict[str, list[Pair]],
+    n_resamples: int = 10_000,
+    confidence: float = 0.95,
+    seed: int = 0,
+) -> tuple[float, float]:
+    rng = random.Random(seed)
+    tasks = list(pairs.values())
+    diffs = sorted(
+        mean_diff(rng.choices(tasks, k=len(tasks))) for _ in range(n_resamples)
+    )
+    tail = (1 - confidence) / 2
+    low = diffs[int(tail * n_resamples)]
+    high = diffs[int((1 - tail) * n_resamples) - 1]
+    return low, high
