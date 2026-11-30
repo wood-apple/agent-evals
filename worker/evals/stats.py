@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import random
 from collections import defaultdict
 from collections.abc import Iterable
@@ -46,3 +47,15 @@ def bootstrap_ci(
     low = diffs[int(tail * n_resamples)]
     high = diffs[int((1 - tail) * n_resamples) - 1]
     return low, high
+
+
+def mcnemar(pairs: dict[str, list[Pair]]) -> tuple[int, int, float]:
+    flat = [pair for group in pairs.values() for pair in group]
+    only_a = sum(a and not b for a, b in flat)
+    only_b = sum(b and not a for a, b in flat)
+    n = only_a + only_b
+    if n == 0:
+        return only_a, only_b, 1.0
+    k = min(only_a, only_b)
+    tail = sum(math.comb(n, i) for i in range(k + 1)) / 2**n
+    return only_a, only_b, min(1.0, 2 * tail)
