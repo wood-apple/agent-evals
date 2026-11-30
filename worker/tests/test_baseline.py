@@ -140,6 +140,6 @@ def test_usage_adds_up_and_unknown_cost_spreads():
     assert result.usage.cost is None
 
 
-def test_skills_are_not_supported_yet():
-    with pytest.raises(ValueError, match="skills"):
-        BaselineHarness(Config("baseline", "fake", Settings(skills=("acme-shipping",))))
+def test_unknown_skill_fails_at_setup():
+    with pytest.raises(ValueError, match="no-such-skill"):
+        BaselineHarness(Config("baseline", "fake", Settings(skills=("no-such-skill",))))
