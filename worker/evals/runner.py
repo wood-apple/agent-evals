@@ -60,7 +60,7 @@ async def run_trial(
             return result(
                 status="error", error=repr(error), failure_category="crash"
             ), no_trace
-        grades = grade_all(task, run.answer, workspace)
+        grades = await grade_all(task, run.answer, workspace)
 
     passed = all(grade.passed for grade in grades)
     return result(

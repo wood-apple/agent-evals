@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from evals.graders import can_grade, grade_all
@@ -13,7 +15,7 @@ def test_runs_every_grader():
         {"type": "exact_match", "expected": "4"}, {"type": "numeric", "expected": 4}
     )
 
-    grades = grade_all(task, "ANSWER: 4", None)
+    grades = asyncio.run(grade_all(task, "ANSWER: 4", None))
 
     assert [(grade.grader, grade.passed) for grade in grades] == [
         ("exact_match", True),
@@ -28,4 +30,4 @@ def test_can_grade_only_known_graders():
 
 def test_unknown_grader_fails_loudly():
     with pytest.raises(ValueError, match="llm_judge"):
-        grade_all(make_task({"type": "llm_judge"}), "ANSWER: x", None)
+        asyncio.run(grade_all(make_task({"type": "llm_judge"}), "ANSWER: x", None))

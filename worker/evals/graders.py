@@ -4,7 +4,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from evals.judge import JUDGE_SYSTEM, count_criteria, judge_prompt, parse_verdict
 from evals.model import Model
@@ -31,6 +31,7 @@ class Grade:
     passed: bool
     detail: str = ""
     cost: float = 0.0
+    required: bool = True
 
 
 def final_answer(text: str | None) -> str | None:
@@ -189,17 +190,26 @@ GRADERS: dict[str, Callable[[dict, str | None, Sandbox], Grade]] = {
 }
 
 
-def can_grade(task: Task) -> bool:
-    return all(spec["type"] in GRADERS for spec in task.graders)
+def can_grade(task: Task, judge: bool = False) -> bool:
+    return all(
+        spec["type"] in GRADERS or (judge and spec["type"] == "llm_judge")
+        for spec in task.graders
+    )
 
 
-def grade_all(task: Task, answer: str | None, workspace: Sandbox) -> list[Grade]:
+async def grade_all(
+    task: Task, answer: str | None, workspace: Sandbox, judge: Model | None = None
+) -> list[Grade]:
     for path, text in task.grading_files.items():
         if path.startswith("tests/"):
             workspace.write(path.removeprefix("tests/"), text)
     grades = []
     for spec in task.graders:
-        if spec["type"] not in GRADERS:
+        if spec["type"] == "llm_judge" and judge is not None:
+            grade = await llm_judge(spec, task, answer, workspace, judge)
+        elif spec["type"] in GRADERS:
+            grade = GRADERS[spec["type"]](spec, answer, workspace)
+        else:
             raise ValueError(f"{task.id}: no grader for {spec['type']!r}")
-        grades.append(GRADERS[spec["type"]](spec, answer, workspace))
+        grades.append(replace(grade, required=spec.get("required", True)))
     return grades

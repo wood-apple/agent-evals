@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -24,7 +25,7 @@ def test_reference_solution_passes(task):
     answer = task.grading_files.get("reference/answer.txt")
 
     with Sandbox.create({**task.fixtures, **reference_files(task)}) as box:
-        grades = grade_all(task, answer, box)
+        grades = asyncio.run(grade_all(task, answer, box))
 
     assert all(grade.passed for grade in grades), grades
 
@@ -32,6 +33,6 @@ def test_reference_solution_passes(task):
 @pytest.mark.parametrize("task", TASKS, ids=lambda task: task.id)
 def test_doing_nothing_fails(task):
     with Sandbox.create(task.fixtures) as box:
-        grades = grade_all(task, None, box)
+        grades = asyncio.run(grade_all(task, None, box))
 
     assert not all(grade.passed for grade in grades), grades

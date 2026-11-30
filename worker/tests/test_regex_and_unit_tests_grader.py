@@ -1,3 +1,5 @@
+import asyncio
+
 from evals.graders import grade_all, regex
 from evals.sandbox import Sandbox
 from evals.task import Task
@@ -39,7 +41,7 @@ def code_task():
 
 def grade_code(files):
     with Sandbox.create(files) as box:
-        return grade_all(code_task(), None, box)[0]
+        return asyncio.run(grade_all(code_task(), None, box))[0]
 
 
 def test_unit_tests_pass_on_correct_code():
