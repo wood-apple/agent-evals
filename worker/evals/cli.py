@@ -9,6 +9,7 @@ from evals.config import Config, load_config
 from evals.experiment import Experiment, TrialResult
 from evals.graders import can_grade
 from evals.hashing import content_hash
+from evals.model import Model
 from evals.runner import run_experiment
 from evals.store import Store
 from evals.task import Task
@@ -28,6 +29,9 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--tasks", help="comma-separated task ids (default: all gradable)")
     run.add_argument("--concurrency", type=int, default=4)
     run.add_argument("--budget", type=float, help="stop starting trials past this USD")
+    run.add_argument(
+        "--judge", help="model for llm_judge tasks, e.g. groq/openai/gpt-oss-120b"
+    )
     run.add_argument("--db", type=Path, default=ROOT / "results" / "main.db")
 
     compare_parser = commands.add_parser(
@@ -47,9 +51,9 @@ async def run_command(args: argparse.Namespace) -> None:
     configs = [load_config(path) for path in args.config]
     if len({config.id for config in configs}) < len(configs):
         raise SystemExit("two of the configs are identical")
-    tasks = select_tasks(args.tasks)
+    tasks = select_tasks(args.tasks, judge=args.judge is not None)
     experiment = Experiment(
-        id=experiment_id(tasks, configs, args.trials),
+        id=experiment_id(tasks, configs, args.trials, args.judge),
         name=args.name,
         task_ids=[task.id for task in tasks],
         config_ids=[config.id for config in configs],
@@ -82,6 +86,7 @@ async def run_command(args: argparse.Namespace) -> None:
         configs,
         concurrency=args.concurrency,
         budget_usd=args.budget,
+        judge=Model(args.judge, max_tokens=8000) if args.judge else None,
         on_trial=print_trial,
     )
     store.close()
@@ -128,29 +133,32 @@ def print_comparison(result: Comparison, labels: dict[str, str]) -> None:
     print()
 
 
-def select_tasks(ids: str | None) -> list[Task]:
+def select_tasks(ids: str | None, judge: bool = False) -> list[Task]:
     tasks = load_tasks(ROOT / "tasks")
     if ids is None:
-        skipped = [task.id for task in tasks if not can_grade(task)]
+        skipped = [task.id for task in tasks if not can_grade(task, judge)]
         if skipped:
             print(f"skipping tasks we can't grade yet: {', '.join(skipped)}")
-        return [task for task in tasks if can_grade(task)]
+        return [task for task in tasks if can_grade(task, judge)]
     wanted = ids.split(",")
     by_id = {task.id: task for task in tasks}
     unknown = [task_id for task_id in wanted if task_id not in by_id]
     if unknown:
         raise SystemExit(f"unknown tasks: {', '.join(unknown)}")
-    ungradable = [task_id for task_id in wanted if not can_grade(by_id[task_id])]
+    ungradable = [task_id for task_id in wanted if not can_grade(by_id[task_id], judge)]
     if ungradable:
         raise SystemExit(f"can't grade these tasks yet: {', '.join(ungradable)}")
     return [by_id[task_id] for task_id in wanted]
 
 
-def experiment_id(tasks: list[Task], configs: list[Config], n_trials: int) -> str:
-    return "exp-" + content_hash(
-        {
-            "tasks": {task.id: task.version for task in tasks},
-            "configs": [config.id for config in configs],
-            "n_trials": n_trials,
-        }
-    )
+def experiment_id(
+    tasks: list[Task], configs: list[Config], n_trials: int, judge: str | None = None
+) -> str:
+    payload = {
+        "tasks": {task.id: task.version for task in tasks},
+        "configs": [config.id for config in configs],
+        "n_trials": n_trials,
+    }
+    if judge:
+        payload["judge"] = judge
+    return "exp-" + content_hash(payload)
