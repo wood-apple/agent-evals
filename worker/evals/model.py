@@ -8,6 +8,8 @@ from enum import StrEnum
 
 import litellm
 
+litellm.suppress_debug_info = True
+
 
 class StopReason(StrEnum):
     STOP = "stop"
