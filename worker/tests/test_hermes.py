@@ -19,8 +19,8 @@ def api_key(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
 
 
-def harness(memory=False):
-    config = Config("hermes", "anthropic/claude-haiku-5-5", Settings(memory=memory))
+def harness(memory=False, model="anthropic/claude-haiku-5-5", **settings):
+    config = Config("hermes", model, Settings(memory=memory, **settings))
     return HermesHarness(config, binary=FAKE_HERMES)
 
 
@@ -135,3 +135,54 @@ def test_missing_api_key_raises(monkeypatch):
 
     with pytest.raises(HermesError, match="ANTHROPIC_API_KEY"):
         run(harness(), task("hi"))
+
+
+@pytest.mark.parametrize(
+    ("tools", "expected"),
+    [
+        ((), "file,terminal"),
+        (("read_file", "write_file", "list_files"), "file"),
+        (("list_files", "read_file", "run_python", "write_file"), "file,terminal"),
+    ],
+)
+def test_tools_map_to_hermes_toolsets(tools, expected):
+    _, calls, _ = run(harness(tools=tools), task("hi"))
+
+    args = calls[0]["args"]
+    assert args[args.index("-t") + 1] == expected
+
+
+def test_only_the_configured_skills_are_installed():
+    _, calls, _ = run(harness(skills=("acme-finance",)), task("hi"))
+
+    args = calls[0]["args"]
+    assert calls[0]["skills"] == ["acme-finance"]
+    assert args[args.index("-t") + 1].endswith(",skills")
+    bundled = calls[0]["env"]["HERMES_BUNDLED_SKILLS"]
+    assert bundled.startswith(calls[0]["home"])
+
+
+def test_no_skills_means_an_empty_skills_dir():
+    _, calls, _ = run(harness(), task("hi"))
+
+    assert calls[0]["skills"] == []
+    assert "skills" not in calls[0]["args"][calls[0]["args"].index("-t") + 1]
+
+
+@pytest.mark.parametrize(
+    "settings", [{"skills": ("no-such-skill",)}, {"tools": ("browse_web",)}]
+)
+def test_unknown_skills_and_tools_fail_when_built(settings):
+    with pytest.raises(HermesError):
+        harness(**settings)
+
+
+def test_ollama_goes_through_the_openai_compatible_provider(monkeypatch):
+    monkeypatch.setenv("OLLAMA_API_BASE", "http://ollama:11434/")
+
+    _, calls, _ = run(harness(model="ollama/qwen3:8b"), task("hi"))
+
+    args = calls[0]["args"]
+    assert args[args.index("--provider") + 1] == "openai-api"
+    assert args[args.index("-m") + 1] == "qwen3:8b"
+    assert calls[0]["env"]["OPENAI_BASE_URL"] == "http://ollama:11434/v1"

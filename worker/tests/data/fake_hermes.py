@@ -14,17 +14,18 @@ home = Path(os.environ["HERMES_HOME"])
 notes = home / "memories" / "MEMORY.md"
 remembered = notes.read_text().strip() if notes.exists() else "nothing"
 
+skills = home / "skills"
+call_record = {
+    "home": str(home),
+    "args": args,
+    "config": (home / "config.yaml").read_text(),
+    "skills": sorted(p.name for p in skills.iterdir()) if skills.exists() else [],
+    "env": {
+        k: v for k, v in os.environ.items() if k.startswith(("HERMES_", "OPENAI_"))
+    },
+}
 with open("calls.jsonl", "a") as log:
-    log.write(
-        json.dumps(
-            {
-                "home": str(home),
-                "args": args,
-                "config": (home / "config.yaml").read_text(),
-            }
-        )
-        + "\n"
-    )
+    log.write(json.dumps(call_record) + "\n")
 
 if prompt == "crash":
     sys.exit(3)
