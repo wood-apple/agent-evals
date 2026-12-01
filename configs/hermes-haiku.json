@@ -1,0 +1,8 @@
+{
+  "harness": "hermes",
+  "model": "anthropic/claude-haiku-5-5",
+  "label": "hermes, haiku",
+  "settings": {
+    "temperature": 1
+  }
+}

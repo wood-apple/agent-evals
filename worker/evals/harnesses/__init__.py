@@ -5,8 +5,12 @@ from collections.abc import Callable
 from evals.config import Config
 from evals.harnesses.base import Harness
 from evals.harnesses.baseline import BaselineHarness
+from evals.harnesses.hermes import HermesHarness
 
-HARNESSES: dict[str, Callable[[Config], Harness]] = {"baseline": BaselineHarness}
+HARNESSES: dict[str, Callable[[Config], Harness]] = {
+    "baseline": BaselineHarness,
+    "hermes": HermesHarness,
+}
 
 
 def build_harness(config: Config) -> Harness:
