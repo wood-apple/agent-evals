@@ -143,3 +143,40 @@ def test_usage_adds_up_and_unknown_cost_spreads():
 def test_unknown_skill_fails_at_setup():
     with pytest.raises(ValueError, match="no-such-skill"):
         BaselineHarness(Config("baseline", "fake", Settings(skills=("no-such-skill",))))
+
+
+def test_fresh_workspace_wipes_files_between_sessions():
+    model = ScriptedModel(
+        tool_call("write_file", path="note.txt", content="7"),
+        answer("noted"),
+        tool_call("list_files"),
+        answer("nothing here"),
+    )
+
+    result = run(
+        model,
+        "Remember 7",
+        "What number?",
+        tools=("write_file", "list_files"),
+        fresh_workspace=True,
+    )
+
+    listing = [e for e in result.events if e["type"] == "tool"][-1]["result"]
+    assert "note.txt" not in listing
+    assert {"type": "workspace_reset", "index": 1} in result.events
+
+
+def test_workspace_persists_between_sessions_by_default():
+    model = ScriptedModel(
+        tool_call("write_file", path="note.txt", content="7"),
+        answer("noted"),
+        tool_call("list_files"),
+        answer("7"),
+    )
+
+    result = run(
+        model, "Remember 7", "What number?", tools=("write_file", "list_files")
+    )
+
+    listing = [e for e in result.events if e["type"] == "tool"][-1]["result"]
+    assert "note.txt" in listing

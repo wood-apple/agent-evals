@@ -186,3 +186,28 @@ def test_ollama_goes_through_the_openai_compatible_provider(monkeypatch):
     assert args[args.index("--provider") + 1] == "openai-api"
     assert args[args.index("-m") + 1] == "qwen3:8b"
     assert calls[0]["env"]["OPENAI_BASE_URL"] == "http://ollama:11434/v1"
+
+
+def test_fresh_workspace_wipes_files_between_sessions():
+    seeded = Task(
+        id="t",
+        title="t",
+        category="test",
+        sessions=("one", "two"),
+        graders=(),
+        fixtures={"seed.txt": "x"},
+    )
+    with Sandbox.create(seeded.fixtures) as box:
+        result = asyncio.run(harness(fresh_workspace=True).run(seeded, box))
+        calls = box.read("calls.jsonl").splitlines()
+        seed = box.read("seed.txt")
+
+    assert len(calls) == 1
+    assert seed == "x"
+    assert {"type": "workspace_reset", "index": 1} in result.events
+
+
+def test_workspace_persists_between_sessions_by_default():
+    _, calls, _ = run(harness(), task("one", "two"))
+
+    assert len(calls) == 2

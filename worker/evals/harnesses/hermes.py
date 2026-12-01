@@ -56,6 +56,9 @@ class HermesHarness:
         end, answer = RunEnd.ANSWERED, None
         with tempfile.TemporaryDirectory(prefix="hermes-") as trial_home:
             for index, prompt in enumerate(task.sessions):
+                if index and self.settings.fresh_workspace:
+                    workspace.reset(task.fixtures)
+                    events.append({"type": "workspace_reset", "index": index})
                 events.append({"type": "session", "index": index, "prompt": prompt})
                 with self._session_home(Path(trial_home)) as home:
                     answer, report, steps = await self._run_session(

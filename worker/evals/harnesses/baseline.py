@@ -38,6 +38,7 @@ class BaselineHarness:
         self.tool_schemas = [tool.schema() for tool in self.tools.values()]
         self.max_steps = settings.max_steps
         self.memory = settings.memory
+        self.fresh_workspace = settings.fresh_workspace
 
     async def run(self, task: Task, workspace: Sandbox) -> HarnessResult:
         events: list[dict] = []
@@ -45,6 +46,9 @@ class BaselineHarness:
         end, answer = RunEnd.ANSWERED, None
 
         for index, prompt in enumerate(task.sessions):
+            if index and self.fresh_workspace:
+                workspace.reset(task.fixtures)
+                events.append({"type": "workspace_reset", "index": index})
             if index == 0 or not self.memory:
                 messages = [{"role": "system", "content": self.system_prompt}]
             messages.append({"role": "user", "content": prompt})
