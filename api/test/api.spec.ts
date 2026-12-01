@@ -45,7 +45,7 @@ describe('API', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'api-'));
     const dbPath = path.join(dir, 'evals.db');
     seed(dbPath);
-    const worker = new WorkerService(['node', path.join(__dirname, '../../test/fake-worker.js')], path.join(dir, 'runs'));
+    const worker = new WorkerService(['node', path.join(__dirname, '../../test/fake-worker.js')], path.join(dir, 'runs'), dbPath);
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(DbService)
       .useValue(new DbService(dbPath))
@@ -159,7 +159,7 @@ describe('API', () => {
     assert.deepEqual([res.body.experimentId, res.body.planned], ['exp-new', 2]);
     const log = await request(server()).get('/api/experiments/exp-new/log').expect(200);
     assert.equal(log.body.running, true);
-    assert.match(log.body.log, /--name new --trials 2 --concurrency 4 --config A --config B --budget 1 --tasks t1 --judge groq\/j/);
+    assert.match(log.body.log, /--events --db \S+evals\.db --name new --trials 2 --concurrency 4 --config A --config B --budget 1 --tasks t1 --judge groq\/j/);
   });
 
   it('parses judge validation reports', () => {

@@ -42,6 +42,7 @@ export class WorkerService implements OnModuleDestroy {
   constructor(
     private readonly command: string[],
     private readonly runsDir: string,
+    private readonly dbPath: string,
   ) {}
 
   async json<T>(...args: string[]): Promise<T> {
@@ -73,6 +74,7 @@ export class WorkerService implements OnModuleDestroy {
       ...base,
       'run',
       '--events',
+      '--db', this.dbPath,
       '--name', request.name,
       '--trials', String(request.trials),
       '--concurrency', String(request.concurrency),

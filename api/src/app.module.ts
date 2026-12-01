@@ -21,7 +21,7 @@ const staticUi = existsSync(settings.uiDist)
   controllers: [TasksController, ConfigsController, ExperimentsController, TrialsController, JudgeController],
   providers: [
     { provide: DbService, useFactory: () => new DbService(settings.dbPath) },
-    { provide: WorkerService, useFactory: () => new WorkerService(settings.workerCommand, settings.runsDir) },
+    { provide: WorkerService, useFactory: () => new WorkerService(settings.workerCommand, settings.runsDir, settings.dbPath) },
   ],
 })
 export class AppModule {}

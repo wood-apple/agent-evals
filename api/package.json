@@ -5,8 +5,8 @@
   "type": "commonjs",
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "start": "node --disable-warning=ExperimentalWarning dist/main.js",
-    "dev": "tsc -p tsconfig.build.json && (tsc -p tsconfig.build.json --watch --preserveWatchOutput > /dev/null & node --disable-warning=ExperimentalWarning --watch-path=dist dist/main.js)",
+    "start": "node --env-file-if-exists=../.env --disable-warning=ExperimentalWarning dist/main.js",
+    "dev": "tsc -p tsconfig.build.json && (tsc -p tsconfig.build.json --watch --preserveWatchOutput > /dev/null & node --env-file-if-exists=../.env --disable-warning=ExperimentalWarning --watch-path=dist dist/main.js)",
     "test": "tsc -p tsconfig.json --outDir dist-test && node --disable-warning=ExperimentalWarning --test 'dist-test/test/*.spec.js'"
   },
   "dependencies": {
