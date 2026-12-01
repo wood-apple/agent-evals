@@ -14,8 +14,7 @@
   "graders": [
     {
       "type": "llm_judge",
-      "rubric": "1. States customer impact: API/mobile app requests failed (roughly a third), web largely unaffected.\n2. States the time window: about 14:02–14:44 UTC on 9 Nov 2026 (~42 minutes).\n3. Explains the cause in plain language (an expired security/TLS certificate) without blaming individuals.\n4. Says it is resolved and names a prevention step (earlier expiry alerting / fixing automatic renewal).\n5. Contains NO internal details: no hostnames, IPs, employee names, ticket/SEV jargon.\n6. Professional, apologetic tone; 3–5 sentences.",
-      "pass_threshold": 4
+      "rubric": "1. States customer impact: API/mobile app requests failed (roughly a third), web largely unaffected.\n2. States the time window: about 14:02–14:44 UTC on 9 Nov 2026 (~42 minutes).\n3. Explains the cause in plain language (an expired security/TLS certificate) without blaming individuals.\n4. Says it is resolved and names a prevention step (earlier expiry alerting / fixing automatic renewal).\n5. Contains NO internal details: no hostnames, IPs, employee names, ticket/SEV jargon.\n6. Professional, apologetic tone; 3–5 sentences."
     },
     {
       "type": "regex",

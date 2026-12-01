@@ -15,8 +15,7 @@
   "graders": [
     {
       "type": "llm_judge",
-      "rubric": "1. Identifies the SQL injection from interpolating email into the query (f-string) and recommends a parameterised query.\n2. Identifies that the plaintext password is written to logs and says to remove it.\n3. Orders SQL injection / password logging as the most severe issues.\n4. Does not present invented or incorrect problems as blocking.\n5. Fixes are concrete (code or precise instruction).",
-      "pass_threshold": 4
+      "rubric": "1. Identifies the SQL injection from interpolating email into the query (f-string) and recommends a parameterised query.\n2. Identifies that the plaintext password is written to logs and says to remove it.\n3. Orders SQL injection / password logging as the most severe issues.\n4. Does not present invented or incorrect problems as blocking.\n5. Fixes are concrete (code or precise instruction)."
     }
   ],
   "timeout_s": 300,
