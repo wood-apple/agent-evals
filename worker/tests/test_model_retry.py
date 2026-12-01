@@ -65,3 +65,21 @@ def test_auth_errors_are_not_retried(monkeypatch):
         ask(Model("ollama_chat/qwen3:8b", retry_delay=0))
 
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        litellm.InternalServerError(
+            "Connection reset by peer", llm_provider="anthropic", model="x"
+        ),
+        litellm.APIConnectionError(
+            "connection dropped", llm_provider="anthropic", model="x"
+        ),
+    ],
+)
+def test_dropped_connections_are_retried(monkeypatch, error):
+    calls = fake_provider(monkeypatch, [error, ok_response()])
+
+    assert ask(Model("ollama_chat/qwen3:8b", retry_delay=0)).text == "Four"
+    assert len(calls) == 2

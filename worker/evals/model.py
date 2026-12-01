@@ -25,7 +25,12 @@ _STOP_REASONS = {
     "length": StopReason.LENGTH,
 }
 
-_RETRYABLE = (litellm.RateLimitError, litellm.ServiceUnavailableError)
+_RETRYABLE = (
+    litellm.RateLimitError,
+    litellm.ServiceUnavailableError,
+    litellm.InternalServerError,
+    litellm.APIConnectionError,
+)
 
 
 class ProviderUnavailable(Exception):
