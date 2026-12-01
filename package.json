@@ -1,0 +1,13 @@
+{
+  "name": "agent-evals",
+  "private": true,
+  "scripts": {
+    "setup": "npm --prefix api ci && npm --prefix ui ci && cd worker && uv sync",
+    "dev": "npm run dev:api & npm run dev:ui",
+    "dev:api": "npm --prefix api run dev",
+    "dev:ui": "npm --prefix ui run dev",
+    "build": "npm --prefix api run build && npm --prefix ui run build",
+    "start": "npm run build && npm --prefix api start",
+    "test": "npm --prefix api test && npm --prefix ui test && cd worker && uv run pytest -q"
+  }
+}
