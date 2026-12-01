@@ -9,6 +9,7 @@ from evals.config import Config, load_config
 from evals.experiment import Experiment, TrialResult
 from evals.graders import can_grade
 from evals.hashing import content_hash
+from evals.judge_validation import Report, load_labels, report, validate
 from evals.model import Model
 from evals.runner import run_experiment
 from evals.store import Store
@@ -40,11 +41,22 @@ def main(argv: list[str] | None = None) -> None:
     compare_parser.add_argument("experiment")
     compare_parser.add_argument("--db", type=Path, default=ROOT / "results" / "main.db")
 
+    judge_validate = commands.add_parser(
+        "judge-validate", help="score a judge model against labelled responses"
+    )
+    judge_validate.add_argument("--judge", required=True)
+    judge_validate.add_argument(
+        "--labels", type=Path, default=ROOT / "judge-validation" / "labelled.jsonl"
+    )
+    judge_validate.add_argument("--concurrency", type=int, default=1)
+
     args = parser.parse_args(argv)
     if args.command == "run":
         asyncio.run(run_command(args))
-    else:
+    elif args.command == "compare":
         compare_command(args)
+    else:
+        asyncio.run(judge_validate_command(args))
 
 
 async def run_command(args: argparse.Namespace) -> None:
@@ -131,6 +143,40 @@ def print_comparison(result: Comparison, labels: dict[str, str]) -> None:
     )
     print(f"verdict: {result.verdict}  ({result.tasks} tasks, {result.pairs} pairs)")
     print()
+
+
+async def judge_validate_command(args: argparse.Namespace) -> None:
+    labels = load_labels(args.labels)
+    tasks = {task.id: task for task in load_tasks(ROOT / "tasks")}
+    unknown = sorted({label.task_id for label in labels} - tasks.keys())
+    if unknown:
+        raise SystemExit(f"labels refer to unknown tasks: {', '.join(unknown)}")
+    judge = Model(args.judge, max_tokens=8000)
+    verdicts = await validate(labels, tasks, judge, args.concurrency)
+    try:
+        print_report(report(verdicts))
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+
+
+def print_report(result: Report) -> None:
+    for verdict in result.verdicts:
+        if verdict.passed == verdict.label.expected:
+            continue
+        if verdict.passed is None:
+            outcome = "judge error"
+        else:
+            outcome = "too lenient" if verdict.passed else "too strict"
+        print(f"{verdict.label.id:<16} {outcome:<12} {verdict.detail[:300]}")
+    scored = len(result.verdicts) - result.errors
+    print(
+        f"\nagreement {result.agreement:.1%} on {scored} labels  "
+        f"kappa {result.kappa:.2f}"
+    )
+    print(
+        f"too strict {result.too_strict} · too lenient {result.too_lenient} · "
+        f"judge errors {result.errors} · ${result.cost:.4f}"
+    )
 
 
 def select_tasks(ids: str | None, judge: bool = False) -> list[Task]:
