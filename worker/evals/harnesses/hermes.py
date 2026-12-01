@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import signal
 import sqlite3
 import tempfile
@@ -12,13 +13,21 @@ from pathlib import Path
 
 import litellm
 
-from evals.config import Config
+from evals.config import Config, Settings
 from evals.harnesses.base import HarnessResult, RunEnd, Usage
+from evals.harnesses.baseline import SKILLS_DIR
 from evals.sandbox import Sandbox
 from evals.task import Task
 
 API_KEYS = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
-TOOLSETS = ("file", "terminal")
+LOCAL_PROVIDERS = {"ollama": "OLLAMA_API_BASE"}
+DEFAULT_TOOLSETS = ("file", "terminal")
+TOOLSET_FOR_TOOL = {
+    "read_file": "file",
+    "write_file": "file",
+    "list_files": "file",
+    "run_python": "terminal",
+}
 MEMORY_TOOLSETS = ("memory", "session_search")
 
 
@@ -27,12 +36,19 @@ class HermesError(Exception):
 
 
 class HermesHarness:
-    def __init__(self, config: Config, binary: str = "hermes"):
+    def __init__(
+        self, config: Config, binary: str = "hermes", skills_dir: Path = SKILLS_DIR
+    ):
         self.provider, _, self.model = config.model.partition("/")
-        if self.provider not in API_KEYS:
+        if self.provider not in API_KEYS and self.provider not in LOCAL_PROVIDERS:
             raise HermesError(f"no Hermes provider for {config.model!r}")
         self.settings = config.settings
         self.binary = binary
+        self.toolsets = toolsets(config.settings)
+        self.skills = [skills_dir / name for name in config.settings.skills]
+        missing = [skill.name for skill in self.skills if not skill.is_dir()]
+        if missing:
+            raise HermesError(f"unknown skills: {', '.join(missing)}")
 
     async def run(self, task: Task, workspace: Sandbox) -> HarnessResult:
         events: list[dict] = []
@@ -64,7 +80,7 @@ class HermesHarness:
     async def _run_session(
         self, prompt: str, workspace: Sandbox, home: Path
     ) -> tuple[str, dict, list[dict]]:
-        self._write_config(home)
+        self._prepare_home(home)
         usage_file = home / "usage.json"
         process = await asyncio.create_subprocess_exec(
             self.binary,
@@ -73,9 +89,9 @@ class HermesHarness:
             "-m",
             self.model,
             "--provider",
-            self.provider,
+            "openai-api" if self.provider in LOCAL_PROVIDERS else self.provider,
             "-t",
-            ",".join(self._toolsets()),
+            ",".join(self.toolsets),
             "--usage-file",
             str(usage_file),
             cwd=workspace.root,
@@ -116,7 +132,10 @@ class HermesHarness:
             cost = None
         return Usage(report["input_tokens"], report["output_tokens"], cost)
 
-    def _write_config(self, home: Path) -> None:
+    def _prepare_home(self, home: Path) -> None:
+        (home / "no-bundled-skills").mkdir(exist_ok=True)
+        for skill in self.skills:
+            shutil.copytree(skill, home / "skills" / skill.name, dirs_exist_ok=True)
         (home / "config.yaml").write_text(
             "agent:\n"
             f"  max_turns: {self.settings.max_steps}\n"
@@ -127,21 +146,38 @@ class HermesHarness:
             "  unmanaged_idle_exit_seconds: 5\n"
         )
 
-    def _toolsets(self) -> tuple[str, ...]:
-        if self.settings.memory:
-            return TOOLSETS + MEMORY_TOOLSETS
-        return TOOLSETS
-
     def _env(self, home: Path) -> dict[str, str]:
-        key = API_KEYS[self.provider]
-        if not os.environ.get(key):
-            raise HermesError(f"{key} is not set")
-        return {
+        env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(home),
             "HERMES_HOME": str(home),
-            key: os.environ[key],
+            "HERMES_BUNDLED_SKILLS": str(home / "no-bundled-skills"),
         }
+        if self.provider in LOCAL_PROVIDERS:
+            base = os.environ.get(
+                LOCAL_PROVIDERS[self.provider], "http://localhost:11434"
+            )
+            return env | {
+                "OPENAI_BASE_URL": base.rstrip("/") + "/v1",
+                "OPENAI_API_KEY": self.provider,
+            }
+        key = API_KEYS[self.provider]
+        if not os.environ.get(key):
+            raise HermesError(f"{key} is not set")
+        return env | {key: os.environ[key]}
+
+
+def toolsets(settings: Settings) -> tuple[str, ...]:
+    unknown = [tool for tool in settings.tools if tool not in TOOLSET_FOR_TOOL]
+    if unknown:
+        raise HermesError(f"no Hermes toolset for {unknown}")
+    names = dict.fromkeys(TOOLSET_FOR_TOOL[tool] for tool in settings.tools)
+    names = tuple(names) or DEFAULT_TOOLSETS
+    if settings.skills:
+        names += ("skills",)
+    if settings.memory:
+        names += MEMORY_TOOLSETS
+    return names
 
 
 async def stop_processes_using(home: Path) -> None:
