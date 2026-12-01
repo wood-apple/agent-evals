@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 import litellm
@@ -36,7 +38,10 @@ class HermesHarness:
         for index, prompt in enumerate(task.sessions):
             events.append({"type": "session", "index": index, "prompt": prompt})
             with tempfile.TemporaryDirectory(prefix="hermes-") as home:
-                answer, report = await self._run_session(prompt, workspace, Path(home))
+                answer, report, steps = await self._run_session(
+                    prompt, workspace, Path(home)
+                )
+            events.extend(steps)
             events.append({"type": "hermes_usage", "index": index, **report})
             usage += self._usage(report)
             if not report["completed"]:
@@ -46,7 +51,7 @@ class HermesHarness:
 
     async def _run_session(
         self, prompt: str, workspace: Sandbox, home: Path
-    ) -> tuple[str, dict]:
+    ) -> tuple[str, dict, list[dict]]:
         self._write_config(home)
         usage_file = home / "usage.json"
         process = await asyncio.create_subprocess_exec(
@@ -81,7 +86,7 @@ class HermesHarness:
             ) from None
         if report.get("failed"):
             raise HermesError(f"hermes run failed: {text[-500:]}")
-        return text, report
+        return text, report, transcript(home / "state.db", report["session_id"])
 
     def _usage(self, report: dict) -> Usage:
         try:
@@ -118,3 +123,48 @@ class HermesHarness:
             "HERMES_HOME": str(home),
             key: os.environ[key],
         }
+
+
+def transcript(db_path: Path, session_id: str) -> list[dict]:
+    if not db_path.exists():
+        return []
+    with closing(sqlite3.connect(db_path)) as db:
+        db.row_factory = sqlite3.Row
+        rows = db.execute(
+            "select role, content, reasoning, tool_calls, tool_call_id, tool_name"
+            " from messages where session_id = ? order by timestamp, id",
+            (session_id,),
+        ).fetchall()
+    events = []
+    arguments = {}
+    for row in rows:
+        if row["role"] == "assistant":
+            calls = [tool_call(call) for call in json.loads(row["tool_calls"] or "[]")]
+            arguments |= {call["id"]: call["arguments"] for call in calls}
+            events.append(
+                {
+                    "type": "model",
+                    "text": row["content"] or None,
+                    "reasoning": row["reasoning"],
+                    "tool_calls": calls,
+                }
+            )
+        elif row["role"] == "tool":
+            events.append(
+                {
+                    "type": "tool",
+                    "name": row["tool_name"],
+                    "arguments": arguments.get(row["tool_call_id"]),
+                    "result": row["content"],
+                }
+            )
+    return events
+
+
+def tool_call(call: dict) -> dict:
+    function = call["function"]
+    try:
+        arguments = json.loads(function["arguments"] or "{}")
+    except json.JSONDecodeError:
+        arguments = function["arguments"]
+    return {"id": call["id"], "name": function["name"], "arguments": arguments}
