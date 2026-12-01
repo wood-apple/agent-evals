@@ -13,6 +13,7 @@ export function JudgePage() {
         with <code>--json</code> to a <code>.json</code> file) and it shows up here.
       </p>
       {reports.error && <p className="error">{reports.error}</p>}
+      {!reports.data && !reports.error && <p className="muted">Loading reports…</p>}
       {reports.data?.length === 0 && <p className="muted">No reports in results/logs yet.</p>}
       {(reports.data ?? []).length > 0 && (
         <table>

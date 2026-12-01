@@ -23,6 +23,7 @@ export function ConfigsPage() {
         experiment has used).
       </p>
       {configs.error && <p className="error">{configs.error}</p>}
+      {!configs.data && !configs.error && <p className="muted">Loading configs…</p>}
       <table>
         <thead>
           <tr>
