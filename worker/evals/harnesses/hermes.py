@@ -182,23 +182,46 @@ def toolsets(settings: Settings) -> tuple[str, ...]:
 
 async def stop_processes_using(home: Path) -> None:
     markers = {f"HERMES_HOME={home}", f"HERMES_HOME={home.resolve()}"}
+    for pid, environ in await process_environments():
+        if pid != os.getpid() and set(environ) & markers:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+
+async def process_environments() -> list[tuple[int, list[str]]]:
+    proc = Path("/proc")
+    if proc.is_dir():
+        found = []
+        for entry in proc.iterdir():
+            try:
+                environ = (entry / "environ").read_bytes()
+            except (OSError, ValueError):
+                continue
+            if entry.name.isdigit():
+                found.append(
+                    (int(entry.name), environ.decode(errors="replace").split("\0"))
+                )
+        return found
     ps = await asyncio.create_subprocess_exec(
         "ps",
-        "eww",
-        "-ax",
+        "-A",
+        "-ww",
+        "-E",
         "-o",
         "pid=,command=",
         stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
     )
-    output, _ = await ps.communicate()
+    output, error = await ps.communicate()
+    if ps.returncode != 0:
+        raise HermesError(f"can't list processes: {error.decode().strip()}")
+    found = []
     for line in output.decode(errors="replace").splitlines():
         pid, _, command = line.strip().partition(" ")
-        if set(command.split()) & markers and int(pid) != os.getpid():
-            try:
-                os.kill(int(pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        found.append((int(pid), command.split()))
+    return found
 
 
 def transcript(db_path: Path, session_id: str) -> list[dict]:
