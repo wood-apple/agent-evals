@@ -3,9 +3,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
 import sqlite3
 import tempfile
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 import litellm
@@ -17,6 +19,7 @@ from evals.task import Task
 
 API_KEYS = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
 TOOLSETS = ("file", "terminal")
+MEMORY_TOOLSETS = ("memory", "session_search")
 
 
 class HermesError(Exception):
@@ -35,19 +38,28 @@ class HermesHarness:
         events: list[dict] = []
         usage = Usage()
         end, answer = RunEnd.ANSWERED, None
-        for index, prompt in enumerate(task.sessions):
-            events.append({"type": "session", "index": index, "prompt": prompt})
-            with tempfile.TemporaryDirectory(prefix="hermes-") as home:
-                answer, report, steps = await self._run_session(
-                    prompt, workspace, Path(home)
-                )
-            events.extend(steps)
-            events.append({"type": "hermes_usage", "index": index, **report})
-            usage += self._usage(report)
-            if not report["completed"]:
-                end = RunEnd.MAX_STEPS
-                break
+        with tempfile.TemporaryDirectory(prefix="hermes-") as trial_home:
+            for index, prompt in enumerate(task.sessions):
+                events.append({"type": "session", "index": index, "prompt": prompt})
+                with self._session_home(Path(trial_home)) as home:
+                    answer, report, steps = await self._run_session(
+                        prompt, workspace, home
+                    )
+                events.extend(steps)
+                events.append({"type": "hermes_usage", "index": index, **report})
+                usage += self._usage(report)
+                if not report["completed"]:
+                    end = RunEnd.MAX_STEPS
+                    break
         return HarnessResult(answer=answer, end=end, usage=usage, events=tuple(events))
+
+    @contextmanager
+    def _session_home(self, trial_home: Path) -> Iterator[Path]:
+        if self.settings.memory:
+            yield trial_home
+            return
+        with tempfile.TemporaryDirectory(prefix="hermes-") as home:
+            yield Path(home)
 
     async def _run_session(
         self, prompt: str, workspace: Sandbox, home: Path
@@ -63,7 +75,7 @@ class HermesHarness:
             "--provider",
             self.provider,
             "-t",
-            ",".join(TOOLSETS),
+            ",".join(self._toolsets()),
             "--usage-file",
             str(usage_file),
             cwd=workspace.root,
@@ -76,6 +88,8 @@ class HermesHarness:
         except asyncio.CancelledError:
             process.kill()
             raise
+        finally:
+            await stop_processes_using(home)
         text = output.decode(errors="replace").strip()
         try:
             report = json.loads(usage_file.read_text())
@@ -107,11 +121,16 @@ class HermesHarness:
             "agent:\n"
             f"  max_turns: {self.settings.max_steps}\n"
             "memory:\n"
-            "  memory_enabled: false\n"
+            f"  memory_enabled: {str(self.settings.memory).lower()}\n"
             "  user_profile_enabled: false\n"
             "gateway:\n"
             "  unmanaged_idle_exit_seconds: 5\n"
         )
+
+    def _toolsets(self) -> tuple[str, ...]:
+        if self.settings.memory:
+            return TOOLSETS + MEMORY_TOOLSETS
+        return TOOLSETS
 
     def _env(self, home: Path) -> dict[str, str]:
         key = API_KEYS[self.provider]
@@ -123,6 +142,27 @@ class HermesHarness:
             "HERMES_HOME": str(home),
             key: os.environ[key],
         }
+
+
+async def stop_processes_using(home: Path) -> None:
+    markers = {f"HERMES_HOME={home}", f"HERMES_HOME={home.resolve()}"}
+    ps = await asyncio.create_subprocess_exec(
+        "ps",
+        "eww",
+        "-ax",
+        "-o",
+        "pid=,command=",
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    output, _ = await ps.communicate()
+    for line in output.decode(errors="replace").splitlines():
+        pid, _, command = line.strip().partition(" ")
+        if set(command.split()) & markers and int(pid) != os.getpid():
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
 
 
 def transcript(db_path: Path, session_id: str) -> list[dict]:
