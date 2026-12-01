@@ -51,3 +51,9 @@ def test_list_inputs_are_stored_as_tuples():
     assert config.settings.skills == ("a", "b")
     assert config.settings.tools == ("A", "B")
     hash(config)
+
+
+@pytest.mark.parametrize("field", ["skills", "tools"])
+def test_a_bare_string_is_rejected(field):
+    with pytest.raises(TypeError, match=field):
+        Settings(**{field: "read_file"})

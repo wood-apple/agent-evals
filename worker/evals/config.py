@@ -18,6 +18,9 @@ class Settings:
     tools: tuple[str, ...] = ()
 
     def __post_init__(self):
+        for name in ("skills", "tools"):
+            if isinstance(getattr(self, name), str):
+                raise TypeError(f"{name} must be a list of names, not a string")
         object.__setattr__(self, "temperature", float(self.temperature))
         object.__setattr__(self, "skills", tuple(sorted(self.skills)))
         object.__setattr__(self, "tools", tuple(sorted(self.tools)))
