@@ -208,6 +208,7 @@ Places where the platform's conclusions should not be trusted, or should be read
 - **`run_python` runs as the current user** with a minimal environment and a timeout, not in a container (except when the whole worker runs in Docker).
 - **Unit-test reward hacking.** Hidden tests run with the agent's workspace on the import path, so an agent could in principle plant a module that shadows `unittest`. Not observed; not prevented.
 - **Lost usage on timeouts.** When a trial times out or crashes, the harness's in-memory usage is lost, so that trial's tokens aren't counted and the budget guard under-counts slightly.
+- **One database, one machine.** Don't run experiments on the host while the Docker app has the same `results/main.db` open. SQLite's WAL mode needs shared memory between every process using the file, which a container and the host don't share; 10 of 750 trials went missing this way and had to be re-run.
 - **Prices.** Costs come from LiteLLM's price table (list prices); free tiers (Groq, local Ollama) are shown at $0 or list price, not what was actually billed.
 - **Hermes version.** Hermes is pinned to one source commit. Its CLI flags, usage file and `state.db` schema are what the adapter reads, and a Hermes upgrade can break them.
 
@@ -230,7 +231,7 @@ T tasks, N trials, C configs. From the runs here (Haiku 5.5 at $0.50 per million
 
 So a 25-task, 2-config, N = 3 experiment is 150 trials ≈ $0.36–0.42 including the judge. Hermes sends about 5× more input tokens (its system prompt and tool definitions are large), but most of them are cache reads at a tenth of the price, so it ends up only slightly more expensive.
 
-**Actual spend** on `main`: about $2 for the first 1,300 trials, plus the corrected experiments in EXPERIMENTS.md (each about $0.40). Judge validation runs cost $0.17 with Sonnet and $0 with Groq.
+**Actual spend** on `main`: $3.24 for about 2,100 trials across all experiments, of which $1.85 for the five corrected experiments (about $0.37 each). Judge validation cost $0.17 with Sonnet and $0 with Groq.
 
 **Reducing cost:**
 - **Drop dead tasks.** A pilot at N = 2 finds tasks that every config passes or fails; dropping them saves 30–50% with no loss of signal.
