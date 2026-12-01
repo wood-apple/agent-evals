@@ -17,6 +17,7 @@ from evals.task import Task
 from evals.task_loader import load_tasks
 
 ROOT = Path(__file__).resolve().parents[2]
+JUDGE_TEMPERATURE = 1.0
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -98,7 +99,7 @@ async def run_command(args: argparse.Namespace) -> None:
         configs,
         concurrency=args.concurrency,
         budget_usd=args.budget,
-        judge=Model(args.judge, max_tokens=8000) if args.judge else None,
+        judge=judge_model(args.judge) if args.judge else None,
         on_trial=print_trial,
     )
     store.close()
@@ -151,7 +152,7 @@ async def judge_validate_command(args: argparse.Namespace) -> None:
     unknown = sorted({label.task_id for label in labels} - tasks.keys())
     if unknown:
         raise SystemExit(f"labels refer to unknown tasks: {', '.join(unknown)}")
-    judge = Model(args.judge, max_tokens=8000)
+    judge = judge_model(args.judge)
     verdicts = await validate(labels, tasks, judge, args.concurrency)
     try:
         print_report(report(verdicts))
@@ -177,6 +178,10 @@ def print_report(result: Report) -> None:
         f"too strict {result.too_strict} · too lenient {result.too_lenient} · "
         f"judge errors {result.errors} · ${result.cost:.4f}"
     )
+
+
+def judge_model(name: str) -> Model:
+    return Model(name, temperature=JUDGE_TEMPERATURE, max_tokens=8000)
 
 
 def select_tasks(ids: str | None, judge: bool = False) -> list[Task]:
