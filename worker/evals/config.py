@@ -16,6 +16,7 @@ class Settings:
     memory: bool = False
     skills: tuple[str, ...] = ()
     tools: tuple[str, ...] = ()
+    fresh_workspace: bool = False
 
     def __post_init__(self):
         for name in ("skills", "tools"):
@@ -24,6 +25,11 @@ class Settings:
         object.__setattr__(self, "temperature", float(self.temperature))
         object.__setattr__(self, "skills", tuple(sorted(self.skills)))
         object.__setattr__(self, "tools", tuple(sorted(self.tools)))
+
+
+# Settings added after configs were already in use. Left out of the id while
+# they're at their default, so existing configs keep their ids.
+ADDED_SETTINGS = {"fresh_workspace": False}
 
 
 @dataclass(frozen=True)
@@ -37,6 +43,9 @@ class Config:
     def id(self) -> str:
         payload = asdict(self)
         payload.pop("label")
+        for name, default in ADDED_SETTINGS.items():
+            if payload["settings"][name] == default:
+                del payload["settings"][name]
         return content_hash(payload)
 
 

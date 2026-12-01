@@ -37,3 +37,14 @@ def test_cleanup_removes_the_folder():
         root = box.root
 
     assert not root.exists()
+
+
+def test_reset_restores_the_fixtures_and_nothing_else():
+    with Sandbox.create({"a.txt": "original"}) as box:
+        box.write("a.txt", "changed")
+        box.write("notes/memo.md", "remember this")
+
+        box.reset({"a.txt": "original"})
+
+        assert box.files() == ["a.txt"]
+        assert box.read("a.txt") == "original"

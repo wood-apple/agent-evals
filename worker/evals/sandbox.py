@@ -50,6 +50,15 @@ class Sandbox:
             if p.is_file()
         )
 
+    def reset(self, fixtures: dict[str, str]) -> None:
+        for path in self.root.iterdir():
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+        for path, text in fixtures.items():
+            self.write(path, text)
+
     def cleanup(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
 

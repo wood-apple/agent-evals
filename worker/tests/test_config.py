@@ -57,3 +57,16 @@ def test_list_inputs_are_stored_as_tuples():
 def test_a_bare_string_is_rejected(field):
     with pytest.raises(TypeError, match=field):
         Settings(**{field: "read_file"})
+
+
+def test_new_settings_at_their_default_keep_existing_ids():
+    config = Config("baseline", "anthropic/claude-haiku-5-5", Settings(temperature=1))
+
+    assert config.id == "1301955728d6"
+
+
+def test_turning_on_a_new_setting_changes_the_id():
+    plain = Config("baseline", "m", Settings())
+    fresh = Config("baseline", "m", Settings(fresh_workspace=True))
+
+    assert plain.id != fresh.id
